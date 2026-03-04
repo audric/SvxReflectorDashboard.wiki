@@ -19,6 +19,7 @@
 | `app/controllers/registrations_controller.rb` | New user registration |
 | `app/controllers/admin/users_controller.rb` | Admin user management and approval |
 | `app/controllers/admin/settings_controller.rb` | Admin runtime settings |
+| `app/controllers/admin/reflector_controller.rb` | Web admin for SVXReflector configuration (reads/writes config, restarts container) |
 
 ### Channels (ActionCable)
 
@@ -36,7 +37,7 @@
 | `app/views/registrations/` | Registration form |
 | `app/views/admin/users/` | Admin user list and management |
 | `app/views/admin/settings/` | Admin settings form |
-| `app/views/shared/` | Navbar (includes audio player/PTT JavaScript) |
+| `app/views/shared/` | Navbar (includes audio player/PTT, S-meter, and spectrum analyser JavaScript) |
 | `app/views/layouts/` | Application layout |
 
 All templates use **HAML** (not ERB).
