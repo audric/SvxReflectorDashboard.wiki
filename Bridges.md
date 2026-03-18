@@ -38,20 +38,31 @@ SVXReflector (OPUS/UDP) <-> xlx_bridge (PCM 8kHz) <-> XLX (AMBE/DCS)
 
 | Field | Purpose |
 |---|---|
+| Field | Purpose |
+|---|---|
 | `XLX HOST` | Hostname or IP of the XLX reflector |
 | `XLX PORT` | DCS port (default 30051) |
 | `MODULE` | XLX module to link (A-Z) |
-| `MY CALL` | Source callsign for D-STAR (up to 8 chars) |
-| `MY CALL suffix` | 4-char suffix shown after `/` (default `AMBE`) |
-| `DCS CALLSIGN` | 7-char callsign + 1-char suffix for DCS connection |
-| `Local HOST/PORT/CALLSIGN/AUTH_KEY/TG` | SVXReflector connection settings |
+| `MY CALL` | Source callsign for D-STAR voice frames (up to 8 chars) |
+| `MY CALL suffix` | 4-char suffix shown after `/` on D-STAR (default `AMBE`). E.g. `F1ABC/AMBE` |
+| `DCS CALLSIGN` | 7-char callsign + 1-char suffix letter for DCS connection. The suffix letter identifies this client on the XLX — each bridge must use a unique suffix (e.g. `SVX585` + `A`, `SVX585` + `E`) |
+| `NODE_LOCATION` | Geographic location shown on the dashboard |
+| `SYSOP` | Sysop callsign |
+| `Local HOST/PORT/CALLSIGN/AUTH_KEY/TG` | SVXReflector connection settings. The callsign must be registered in the reflector's `[USERS]` section |
 
 Generated files:
 - `xlx_bridge.env` — environment variable snapshot (for backups)
 
+**Multiple XLX bridges:** You can run multiple XLX bridges simultaneously (e.g. one per module). Each bridge must have:
+- A unique DCS callsign suffix letter (the last character identifies the client on the XLX)
+- A unique local callsign registered in the reflector's `[USERS]` section
+- Different local TGs or XLX modules (to avoid routing the same audio in loops)
+
+**Dashboard integration:** XLX bridges appear on the main dashboard with a globe icon and `nodeClass: xlx`. The dashboard shows the connected XLX host and module in the bridge card. A dedicated XLX filter button is available.
+
 **Features:**
 - Auto-reconnect with exponential backoff (2s to 60s) on either side dropping
-- Sends RPTCL (disconnect) before connecting to clean up stale sessions
+- Sends DCS disconnect before connecting to clean up stale sessions
 - DCS keepalive every 20 seconds
 - Echo prevention (won't relay its own audio back)
 - Last-frame detection for clean TX start/stop
@@ -72,14 +83,16 @@ The local reflector's CA bundle is fetched automatically from the running `svxre
 
 ## node_info.json
 
-Each bridge writes a `node_info.json` file that the SVXLink process sends to the reflector on connect. Contents:
+Each bridge sends node metadata to the reflector on connect. For reflector/EchoLink bridges, this is written to a `node_info.json` file. For XLX bridges, it is sent directly via the SVXReflector protocol.
 
 | Field | Value |
 |---|---|
-| `nodeClass` | `"echolink"` or `"bridge"` depending on type |
+| `nodeClass` | `"echolink"`, `"bridge"`, or `"xlx"` depending on type |
 | `nodeLocation` | Custom location string, defaults to bridge name |
 | `hidden` | Always `false` |
 | `sysop` | Sysop name (optional) |
+| `remoteHost` | Remote host (XLX bridges: the XLX hostname) |
+| `links` | TG mapping info (XLX bridges: local TG and XLX module) |
 
 ## Talkgroup mappings (reflector bridges)
 

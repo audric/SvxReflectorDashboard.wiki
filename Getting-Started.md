@@ -100,6 +100,7 @@ Pre-built images for **amd64** and **arm64** (Raspberry Pi 3/4/5) are automatica
 |---|---|
 | Web + Updater | `ghcr.io/audric/svxreflectordashboard-web` |
 | Audio Bridge | `ghcr.io/audric/svxreflectordashboard-audio-bridge` |
+| XLX Bridge | `ghcr.io/audric/svxreflectordashboard-xlx-bridge` |
 
 ### Production checklist
 
@@ -110,3 +111,30 @@ Pre-built images for **amd64** and **arm64** (Raspberry Pi 3/4/5) are automatica
 - Set `DOMAIN` to your public hostname — Caddy handles TLS automatically via Let's Encrypt
 - Ensure DNS points to your VPS before starting (Caddy needs to reach Let's Encrypt)
 - **TLS is required** for browser PTT (microphone access needs a secure context)
+
+## Upgrading
+
+To upgrade a running production instance to the latest version:
+
+```bash
+cd /opt/SvxReflectorDashboard    # or wherever you cloned
+git pull
+docker compose pull               # pull latest pre-built images
+docker compose up --build -d web   # rebuild and restart web + updater
+docker compose exec web bin/rails db:migrate   # run any new migrations
+```
+
+If you use XLX bridges, also pull the XLX bridge image:
+
+```bash
+docker compose pull xlx_bridge
+```
+
+Then restart your XLX bridges from the admin UI (stop/start) to pick up the new image.
+
+### Notes
+
+- **Database migrations** are safe to run on a live instance — they only add columns, never remove them
+- **Bridge containers** (SVXLink, EchoLink, XLX) are managed independently — they are not restarted by `docker compose up`. Use the admin UI to stop/start them after an upgrade
+- **Config files** are automatically backed up before each save, so upgrades won't lose your bridge configurations
+- The `web` and `updater` services share the same image — `docker compose up -d web` restarts both
