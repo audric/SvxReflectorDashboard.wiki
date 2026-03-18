@@ -2,7 +2,7 @@
 
 ![Bridges](images/admin-bridges.png)
 
-SVXLink bridges connect two audio endpoints — typically a local reflector and a remote reflector or EchoLink network. Each bridge runs as a separate Docker container (`svxlink-bridge-<id>`) with auto-generated configuration files.
+Bridges connect your local SVXReflector to external networks. Each bridge runs as a separate Docker container managed from the admin UI. Three bridge types are supported: Reflector, EchoLink, and XLX (D-STAR).
 
 ## Bridge types
 
@@ -23,15 +23,50 @@ Generated files:
 - `ModuleEchoLink.conf` — EchoLink module settings (callsign, password, proxy, access control, description)
 - `node_info.json` — node metadata
 
+### XLX bridge (D-STAR)
+
+Connects a local SVXReflector talkgroup to an XLX/XLXD reflector module via the DCS protocol. Audio is transcoded in real time between OPUS (SVXReflector) and AMBE 2400x1200 (D-STAR) using a software vocoder (DroidStar MBEVocoder).
+
+The XLX bridge runs as a standalone Go binary (`xlx-bridge-<id>`) — not an SVXLink process. It is configured via environment variables (no `svxlink.conf`).
+
+**Audio path:**
+```
+SVXReflector (OPUS/UDP) <-> xlx_bridge (PCM 8kHz) <-> XLX (AMBE/DCS)
+```
+
+**Configuration fields:**
+
+| Field | Purpose |
+|---|---|
+| `XLX HOST` | Hostname or IP of the XLX reflector |
+| `XLX PORT` | DCS port (default 30051) |
+| `MODULE` | XLX module to link (A-Z) |
+| `MY CALL` | Source callsign for D-STAR (up to 8 chars) |
+| `MY CALL suffix` | 4-char suffix shown after `/` (default `AMBE`) |
+| `DCS CALLSIGN` | 7-char callsign + 1-char suffix for DCS connection |
+| `Local HOST/PORT/CALLSIGN/AUTH_KEY/TG` | SVXReflector connection settings |
+
+Generated files:
+- `xlx_bridge.env` — environment variable snapshot (for backups)
+
+**Features:**
+- Auto-reconnect with exponential backoff (2s to 60s) on either side dropping
+- Sends RPTCL (disconnect) before connecting to clean up stale sessions
+- DCS keepalive every 20 seconds
+- Echo prevention (won't relay its own audio back)
+- Last-frame detection for clean TX start/stop
+
 ## Config auto-generation
 
 Every time a bridge is saved (`after_save`), the app:
 
 1. Creates the config directory at `bridge/<id>/`
 2. Takes a snapshot backup of existing config files (see [Backups](#backups))
-3. Generates `svxlink.conf` (and `ModuleEchoLink.conf` for EchoLink bridges)
-4. Writes `node_info.json` with node class, location, and sysop info
-5. For reflector bridges with a custom CA bundle or local reflector CA, writes `ca-bundle.crt`
+3. Generates config files depending on bridge type:
+   - **Reflector**: `svxlink.conf` + `node_info.json`
+   - **EchoLink**: `svxlink.conf` + `ModuleEchoLink.conf` + `node_info.json`
+   - **XLX**: `xlx_bridge.env` (environment variable snapshot)
+4. For reflector/EchoLink bridges with a custom CA bundle or local reflector CA, writes `ca-bundle.crt`
 
 The local reflector's CA bundle is fetched automatically from the running `svxreflector` container via the Docker socket.
 
@@ -86,15 +121,15 @@ If the local reflector has a CA bundle (`ca-bundle.crt`), the bridge fetches it 
 ```
 bridge/
   <id>/
-    svxlink.conf            # Main SVXLink config (auto-generated)
+    svxlink.conf            # Main SVXLink config (reflector/echolink bridges)
     ModuleEchoLink.conf     # EchoLink module config (EchoLink bridges only)
-    node_info.json          # Node metadata
+    node_info.json          # Node metadata (reflector/echolink bridges)
+    xlx_bridge.env          # Environment variable snapshot (XLX bridges only)
     ca-bundle.crt           # Combined CA bundle (if applicable)
     backups/
       20260307_143022/      # Snapshot directories
         svxlink.conf
         node_info.json
-        ModuleEchoLink.conf
       20260307_150510/
         ...
   _archive/                 # Deleted bridge configs (30-day retention)
@@ -102,3 +137,7 @@ bridge/
       svxlink.conf
       ...
 ```
+
+## Scaling
+
+See [Scaling](Scaling) for resource usage and limits when running many bridges.

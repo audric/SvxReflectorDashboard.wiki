@@ -8,7 +8,8 @@ Welcome to the SVX Dashboard wiki — the complete reference for deploying, usin
 - **[[Architecture]]** — services, data flow, and audio path
 - **[[Configuration]]** — environment variables and settings
 - **[[User Management]]** — registration, approval, and permissions
-- **[[Bridges]]** — SVXLink bridges (reflector and EchoLink), config generation, backups, and archiving
+- **[[Bridges]]** — reflector, EchoLink, and XLX (D-STAR) bridges, config generation, backups, and archiving
+- **[[Scaling]]** — resource usage and limits when running many bridges
 - **[[Audio Bridge]]** — the Go service that connects browsers to the reflector
 - **[[Reflector Protocol]]** — SVXReflector protocol V2 wire format
 - **[[Troubleshooting]]** — common issues and fixes
