@@ -14,6 +14,7 @@ All configuration is done via environment variables. Docker Compose loads `.env`
 | `REFLECTOR_PORT` | No | `5300` | Reflector port for the audio bridge |
 | `REDIS_URL` | No | `redis://redis:6379/1` | Redis connection URL |
 | `DOCKER_SOCK` | No | `/var/run/docker.sock` | Path to the Docker socket (set for rootless Docker) |
+| `BRIDGE_TYPES` | No | all types | Comma-separated list of bridge types to enable in the admin UI |
 | `RAILS_ENV` | No | `production` | Rails environment |
 
 ## Generating SECRET_KEY_BASE
@@ -82,6 +83,16 @@ The Certificates panel on the reflector edit page is split into a separate **Cer
 
 The `reflector_pki` volume is mounted read-only into the web container at `/rails/reflector_pki` for detection purposes.
 
+## Bridge types
+
+By default, all bridge types are available in the admin UI: `reflector`, `echolink`, `xlx`, `dmr`, `ysf`, `allstar`. To limit which types appear, set `BRIDGE_TYPES` in `.env`:
+
+```
+BRIDGE_TYPES=reflector,echolink,xlx
+```
+
+Only the listed types will appear in the "New Bridge" dropdown and filter buttons. Bridge images are only pulled from GHCR when you actually start a bridge of that type, so unused types have zero disk/network cost.
+
 ## Bridge configuration
 
-SVXLink bridges are managed from `/admin/bridges`. Each bridge generates its own set of config files and runs as a separate Docker container. See the [[Bridges]] wiki page for full details on bridge types, config generation, backups, and archiving.
+Bridges are managed from `/admin/bridges`. Each bridge generates its own set of config files and runs as a separate Docker container. See the [[Bridges]] wiki page for full details on bridge types, config generation, backups, and archiving.

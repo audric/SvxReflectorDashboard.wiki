@@ -32,6 +32,18 @@ Reflector bridges are heavier on memory but lighter on CPU because they relay OP
 
 Similar to reflector bridges in resource usage. The EchoLink module adds minimal overhead.
 
+### DMR bridge
+
+Same resource profile as the XLX bridge — uses AMBE+2 vocoder (MBEVocoder). ~15 MB RAM idle, 2-5% CPU per active stream.
+
+### YSF bridge (Yaesu System Fusion)
+
+Same as DMR bridge — AMBE+2 vocoder, same CPU/RAM profile. 5 AMBE frames per packet (vs 3 for DMR).
+
+### AllStar bridge
+
+Lighter than vocoder bridges — no vocoder needed (ulaw↔PCM is a lookup table). ~10 MB RAM, <1% CPU per active stream.
+
 ## What scales well
 
 - **Network bandwidth** — audio streams are low bandwidth (3-16 kbps each). Even 50 concurrent bridges would use under 1 Mbps.

@@ -2,7 +2,7 @@
 
 ![Bridges](images/admin-bridges.png)
 
-Bridges connect your local SVXReflector to external networks. Each bridge runs as a separate Docker container managed from the admin UI. Three bridge types are supported: Reflector, EchoLink, and XLX (D-STAR).
+Bridges connect your local SVXReflector to external networks. Each bridge runs as a separate Docker container managed from the admin UI. Six bridge types are supported: Reflector, EchoLink, XLX (D-STAR), DMR, YSF (Yaesu System Fusion), and AllStar. Available types can be limited via the `BRIDGE_TYPES` environment variable (see [[Configuration]]).
 
 ## Bridge types
 
@@ -66,6 +66,30 @@ Generated files:
 - DCS keepalive every 20 seconds
 - Echo prevention (won't relay its own audio back)
 - Last-frame detection for clean TX start/stop
+
+### DMR bridge
+
+Connects a local SVXReflector talkgroup to a DMR master server (BrandMeister, TGIF, etc.) via the MMDVM Homebrew protocol. Audio is transcoded between OPUS and AMBE+2 2450x1150 using a software vocoder (DroidStar MBEVocoder).
+
+The DMR bridge runs as a standalone Go binary (`dmr-bridge-<id>`). Container image: `ghcr.io/audric/svxreflectordashboard-dmr-bridge`.
+
+**Configuration fields:** DMR host, port, DMR ID, password, talkgroup, timeslot (1/2), color code, callsign, plus local SVXReflector connection settings.
+
+### YSF bridge (Yaesu System Fusion)
+
+Connects a local SVXReflector talkgroup to a YSF reflector via the YSFP/YSFD protocol (VD Mode 2). Audio is transcoded between OPUS and AMBE+2 2450x1150.
+
+The YSF bridge runs as a standalone Go binary (`ysf-bridge-<id>`). Container image: `ghcr.io/audric/svxreflectordashboard-ysf-bridge`.
+
+**Configuration fields:** YSF host, port, callsign, description, plus local SVXReflector connection settings.
+
+### AllStar bridge
+
+Connects a local SVXReflector talkgroup to an AllStarLink node via IAX2 protocol. No vocoder needed — AllStar uses G.711 ulaw (simple PCM compression).
+
+The AllStar bridge runs as a standalone Go binary (`allstar-bridge-<id>`). Container image: `ghcr.io/audric/svxreflectordashboard-allstar-bridge`.
+
+**Configuration fields:** AllStar node number, password, server hostname, port, plus local SVXReflector connection settings.
 
 ## Config auto-generation
 

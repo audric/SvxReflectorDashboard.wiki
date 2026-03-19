@@ -101,6 +101,11 @@ Pre-built images for **amd64** and **arm64** (Raspberry Pi 3/4/5) are automatica
 | Web + Updater | `ghcr.io/audric/svxreflectordashboard-web` |
 | Audio Bridge | `ghcr.io/audric/svxreflectordashboard-audio-bridge` |
 | XLX Bridge | `ghcr.io/audric/svxreflectordashboard-xlx-bridge` |
+| DMR Bridge | `ghcr.io/audric/svxreflectordashboard-dmr-bridge` |
+| YSF Bridge | `ghcr.io/audric/svxreflectordashboard-ysf-bridge` |
+| AllStar Bridge | `ghcr.io/audric/svxreflectordashboard-allstar-bridge` |
+
+Bridge images are only pulled when you start a bridge of that type. Set `BRIDGE_TYPES` in `.env` to limit which types are available (see [[Configuration]]).
 
 ### Production checklist
 
