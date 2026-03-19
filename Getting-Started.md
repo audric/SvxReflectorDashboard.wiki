@@ -9,7 +9,7 @@
 
 ```bash
 git clone https://github.com/audric/SvxReflectorDashboard
-cd rails
+cd SvxReflectorDashboard
 ```
 
 ## 2. Configure environment variables
@@ -30,31 +30,18 @@ REFLECTOR_HOST=your-reflector-ip
 
 Set `DOMAIN` to your public hostname for automatic HTTPS, or leave as `localhost` for local development.
 
-## 3. Pull and start services
-
-Pre-built multi-arch images (amd64, arm64/Raspberry Pi) are available from GitHub Container Registry:
+## 3. Install
 
 ```bash
-docker compose pull
-docker compose up -d
+./update.sh
 ```
 
-This starts six services: `svxreflector`, `caddy`, `web`, `updater`, `audio_bridge`, and `redis`.
+The script handles everything automatically:
+- Pulls pre-built Docker images from GHCR (amd64 + arm64)
+- Starts all services (svxreflector, caddy, web, updater, audio_bridge, redis)
+- Initializes the database and creates a default admin account
 
-To build images locally instead (e.g. for development or custom changes):
-
-```bash
-docker compose build
-docker compose up -d
-```
-
-## 4. Initialize the database
-
-```bash
-docker compose run --rm web ./bin/rails db:prepare
-```
-
-This creates the database, runs migrations, and seeds a default admin account:
+Default admin credentials:
 
 | Callsign | Password   |
 | -------- | ---------- |
@@ -123,23 +110,17 @@ To upgrade a running production instance to the latest version:
 
 ```bash
 cd /opt/SvxReflectorDashboard    # or wherever you cloned
-git pull
-docker compose pull               # pull latest pre-built images
-docker compose up --build -d web   # rebuild and restart web + updater
-docker compose exec web bin/rails db:migrate   # run any new migrations
+./update.sh
 ```
 
-If you use XLX bridges, also pull the XLX bridge image:
-
-```bash
-docker compose pull xlx_bridge
-```
-
-Then restart your XLX bridges from the admin UI (stop/start) to pick up the new image.
+The same `update.sh` script handles both first install and updates. It automatically:
+- Pulls latest code and Docker images
+- Restarts services
+- Runs database migrations
 
 ### Notes
 
-- **Database migrations** are safe to run on a live instance — they only add columns, never remove them
-- **Bridge containers** (SVXLink, EchoLink, XLX) are managed independently — they are not restarted by `docker compose up`. Use the admin UI to stop/start them after an upgrade
-- **Config files** are automatically backed up before each save, so upgrades won't lose your bridge configurations
-- The `web` and `updater` services share the same image — `docker compose up -d web` restarts both
+- **Bridge containers** (SVXLink, EchoLink, XLX, DMR, YSF, AllStar) are managed independently — restart them from `/admin/bridges` after an upgrade if bridge images were updated
+- **Bridge images** are auto-pulled when you start a bridge from the admin UI
+- **Config files** are automatically backed up before each save
+- Check `/admin/system_info` → Changelog to see if updates are available
