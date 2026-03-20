@@ -14,7 +14,6 @@ All configuration is done via environment variables. Docker Compose loads `.env`
 | `REFLECTOR_PORT` | No | `5300` | Reflector port for the audio bridge |
 | `REDIS_URL` | No | `redis://redis:6379/1` | Redis connection URL |
 | `DOCKER_SOCK` | No | `/var/run/docker.sock` | Path to the Docker socket (set for rootless Docker) |
-| `BRIDGE_TYPES` | No | all types | Comma-separated list of bridge types to enable in the admin UI |
 | `RAILS_ENV` | No | `production` | Rails environment |
 
 ## Generating SECRET_KEY_BASE
@@ -46,9 +45,10 @@ These are stored in the `settings` table and take effect on the next poll cycle 
 
 ![Reflector Config](images/admin-reflector.png)
 
-Users with the **reflector admin** role can configure the SVXReflector itself from `/admin/reflector`. This web UI edits the reflector's configuration file directly and provides sections for:
+Users with the **reflector admin** role can configure the GeuReflector/SVXReflector from `/admin/reflector`. This web UI edits the reflector's configuration file directly and provides sections for:
 
 - **Global settings** — listen port, HTTP port, codecs, callsign accept/reject filters, timeouts, PKI paths, random QSY range
+- **Clustering / Trunking** (GeuReflector) — LOCAL_PREFIX, CLUSTER_TGS, satellite mode configuration, satellite server settings, and trunk peer management (HOST, PORT, SECRET, REMOTE_PREFIX per peer)
 - **Certificates** — ROOT_CA, ISSUING_CA, and SERVER_CERT sections (common name, org, locality, country, etc.)
 - **Users** — callsign-to-password-group mappings
 - **Passwords** — password group definitions
@@ -83,16 +83,8 @@ The Certificates panel on the reflector edit page is split into a separate **Cer
 
 The `reflector_pki` volume is mounted read-only into the web container at `/rails/reflector_pki` for detection purposes.
 
-## Bridge types
-
-By default, all bridge types are available in the admin UI: `reflector`, `echolink`, `xlx`, `dmr`, `ysf`, `allstar`. To limit which types appear, set `BRIDGE_TYPES` in `.env`:
-
-```
-BRIDGE_TYPES=reflector,echolink,xlx
-```
-
-Only the listed types will appear in the "New Bridge" dropdown and filter buttons. Bridge images are only pulled from GHCR when you actually start a bridge of that type, so unused types have zero disk/network cost.
+When certificates exist, the certificate form fields are disabled in the UI. The controller preserves existing certificate config sections (ROOT_CA, ISSUING_CA, SERVER_CERT) when saving, so they are not silently dropped from the configuration file.
 
 ## Bridge configuration
 
-Bridges are managed from `/admin/bridges`. Each bridge generates its own set of config files and runs as a separate Docker container. See the [[Bridges]] wiki page for full details on bridge types, config generation, backups, and archiving.
+SVXLink bridges are managed from `/admin/bridges`. Each bridge generates its own set of config files and runs as a separate Docker container. See the [[Bridges]] wiki page for full details on bridge types, config generation, backups, and archiving.

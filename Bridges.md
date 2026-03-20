@@ -2,13 +2,13 @@
 
 ![Bridges](images/admin-bridges.png)
 
-Bridges connect your local SVXReflector to external networks. Each bridge runs as a separate Docker container managed from the admin UI. Six bridge types are supported: Reflector, EchoLink, XLX (D-STAR), DMR, YSF (Yaesu System Fusion), and AllStar. Available types can be limited via the `BRIDGE_TYPES` environment variable (see [[Configuration]]).
+SVXLink bridges connect two audio endpoints — typically a local reflector and a remote reflector or EchoLink network. Each bridge runs as a separate Docker container (`svxlink-bridge-<id>`) with auto-generated configuration files.
 
 ## Bridge types
 
 ### Reflector bridge
 
-Connects two SVXReflector instances by running two `ReflectorV2` logics linked together. Each bridge has configurable talkgroup mappings that define which local TG maps to which remote TG.
+Connects two SVXReflector instances by running two `ReflectorV2` logics linked together. Each bridge has configurable talkgroup mappings that define which local TG maps to which remote TG. The generated config uses `HOSTS` and `HOST_PORT` directives (the modern SVXLink syntax).
 
 Generated files:
 - `svxlink.conf` — main SVXLink configuration with both logic sections and link definitions
@@ -23,73 +23,33 @@ Generated files:
 - `ModuleEchoLink.conf` — EchoLink module settings (callsign, password, proxy, access control, description)
 - `node_info.json` — node metadata
 
-### XLX bridge (D-STAR)
+### XLX bridge
 
-Connects a local SVXReflector talkgroup to an XLX/XLXD reflector module via the DCS protocol. Audio is transcoded in real time between OPUS (SVXReflector) and AMBE 2400x1200 (D-STAR) using a software vocoder (DroidStar MBEVocoder).
+Connects a local SVXReflector to an XLX reflector via the DCS protocol. Runs as a standalone Go binary (`xlx-bridge-<id>`) that transcodes audio between OPUS (SVXReflector) and AMBE (D-STAR/DCS).
 
-The XLX bridge runs as a standalone Go binary (`xlx-bridge-<id>`) — not an SVXLink process. It is configured via environment variables (no `svxlink.conf`).
+Key features:
+- **Audio transcoding** — OPUS ↔ AMBE via the D-STAR vocoder
+- **AGC** — automatic gain control on both audio paths
+- **D-STAR metadata** — the originating SVXReflector callsign is set as MYCALL and slow data text (visible on D-STAR radios)
+- **D-STAR RX display** — when a D-STAR station transmits through the XLX reflector, the bridge publishes MYCALL and slow data text to Redis (`dstar_rx:<callsign>`), which the dashboard displays on the node card in real time
 
-**Audio path:**
-```
-SVXReflector (OPUS/UDP) <-> xlx_bridge (PCM 8kHz) <-> XLX (AMBE/DCS)
-```
+Environment variables passed to the container:
 
-**Configuration fields:**
-
-| Field | Purpose |
+| Variable | Purpose |
 |---|---|
-| Field | Purpose |
-|---|---|
-| `XLX HOST` | Hostname or IP of the XLX reflector |
-| `XLX PORT` | DCS port (default 30051) |
-| `MODULE` | XLX module to link (A-Z) |
-| `MY CALL` | Source callsign for D-STAR voice frames (up to 8 chars) |
-| `MY CALL suffix` | 4-char suffix shown after `/` on D-STAR (default `AMBE`). E.g. `F1ABC/AMBE` |
-| `DCS CALLSIGN` | 7-char callsign + 1-char suffix letter for DCS connection. The suffix letter identifies this client on the XLX — each bridge must use a unique suffix (e.g. `SVX585` + `A`, `SVX585` + `E`) |
-| `NODE_LOCATION` | Geographic location shown on the dashboard |
-| `SYSOP` | Sysop callsign |
-| `Local HOST/PORT/CALLSIGN/AUTH_KEY/TG` | SVXReflector connection settings. The callsign must be registered in the reflector's `[USERS]` section |
-
-Generated files:
-- `xlx_bridge.env` — environment variable snapshot (for backups)
-
-**Multiple XLX bridges:** You can run multiple XLX bridges simultaneously (e.g. one per module). Each bridge must have:
-- A unique DCS callsign suffix letter (the last character identifies the client on the XLX)
-- A unique local callsign registered in the reflector's `[USERS]` section
-- Different local TGs or XLX modules (to avoid routing the same audio in loops)
-
-**Dashboard integration:** XLX bridges appear on the main dashboard with a globe icon and `nodeClass: xlx`. The dashboard shows the connected XLX host and module in the bridge card. A dedicated XLX filter button is available.
-
-**Features:**
-- Auto-reconnect with exponential backoff (2s to 60s) on either side dropping
-- Sends DCS disconnect before connecting to clean up stale sessions
-- DCS keepalive every 20 seconds
-- Echo prevention (won't relay its own audio back)
-- Last-frame detection for clean TX start/stop
-
-### DMR bridge
-
-Connects a local SVXReflector talkgroup to a DMR master server (BrandMeister, TGIF, etc.) via the MMDVM Homebrew protocol. Audio is transcoded between OPUS and AMBE+2 2450x1150 using a software vocoder (DroidStar MBEVocoder).
-
-The DMR bridge runs as a standalone Go binary (`dmr-bridge-<id>`). Container image: `ghcr.io/audric/svxreflectordashboard-dmr-bridge`.
-
-**Configuration fields:** DMR host, port, DMR ID, password, talkgroup, timeslot (1/2), color code, callsign, plus local SVXReflector connection settings.
-
-### YSF bridge (Yaesu System Fusion)
-
-Connects a local SVXReflector talkgroup to a YSF reflector via the YSFP/YSFD protocol (VD Mode 2). Audio is transcoded between OPUS and AMBE+2 2450x1150.
-
-The YSF bridge runs as a standalone Go binary (`ysf-bridge-<id>`). Container image: `ghcr.io/audric/svxreflectordashboard-ysf-bridge`.
-
-**Configuration fields:** YSF host, port, callsign, description, plus local SVXReflector connection settings.
-
-### AllStar bridge
-
-Connects a local SVXReflector talkgroup to an AllStarLink node via IAX2 protocol. No vocoder needed — AllStar uses G.711 ulaw (simple PCM compression).
-
-The AllStar bridge runs as a standalone Go binary (`allstar-bridge-<id>`). Container image: `ghcr.io/audric/svxreflectordashboard-allstar-bridge`.
-
-**Configuration fields:** AllStar node number, password, server hostname, port, plus local SVXReflector connection settings.
+| `REFLECTOR_HOST` | Local SVXReflector hostname |
+| `REFLECTOR_PORT` | Local SVXReflector port |
+| `REFLECTOR_AUTH_KEY` | Authentication key for the local reflector |
+| `REFLECTOR_TG` | Talkgroup to bridge |
+| `XLX_HOST` | XLX reflector hostname |
+| `XLX_PORT` | DCS port (default 30051) |
+| `XLX_MODULE` | Target module (A-Z) |
+| `XLX_REFLECTOR_NAME` | Reflector name (e.g. XLX585) |
+| `CALLSIGN` | Bridge callsign on the local reflector |
+| `DCS_CALLSIGN` | DCS callsign for the XLX connection |
+| `DCS_MYCALL` | MYCALL field in DCS voice headers |
+| `DCS_MYCALL_SUFFIX` | MYCALL suffix (default "AMBE") |
+| `REDIS_URL` | Redis connection for D-STAR RX metadata publishing |
 
 ## Config auto-generation
 
@@ -97,26 +57,26 @@ Every time a bridge is saved (`after_save`), the app:
 
 1. Creates the config directory at `bridge/<id>/`
 2. Takes a snapshot backup of existing config files (see [Backups](#backups))
-3. Generates config files depending on bridge type:
-   - **Reflector**: `svxlink.conf` + `node_info.json`
-   - **EchoLink**: `svxlink.conf` + `ModuleEchoLink.conf` + `node_info.json`
-   - **XLX**: `xlx_bridge.env` (environment variable snapshot)
-4. For reflector/EchoLink bridges with a custom CA bundle or local reflector CA, writes `ca-bundle.crt`
+3. Generates `svxlink.conf` (and `ModuleEchoLink.conf` for EchoLink bridges)
+4. Writes `node_info.json` with node class, location, and sysop info
+5. For reflector bridges with a custom CA bundle or local reflector CA, writes `ca-bundle.crt`
 
 The local reflector's CA bundle is fetched automatically from the running `svxreflector` container via the Docker socket.
 
 ## node_info.json
 
-Each bridge sends node metadata to the reflector on connect. For reflector/EchoLink bridges, this is written to a `node_info.json` file. For XLX bridges, it is sent directly via the SVXReflector protocol.
+Each bridge writes a `node_info.json` file that the SVXLink process sends to the reflector on connect. Contents:
 
 | Field | Value |
 |---|---|
-| `nodeClass` | `"echolink"`, `"bridge"`, or `"xlx"` depending on type |
+| `nodeClass` | `"echolink"` or `"bridge"` depending on type |
 | `nodeLocation` | Custom location string, defaults to bridge name |
 | `hidden` | Always `false` |
 | `sysop` | Sysop name (optional) |
-| `remoteHost` | Remote host (XLX bridges: the XLX hostname) |
-| `links` | TG mapping info (XLX bridges: local TG and XLX module) |
+| `links` | Array of `{localTg, remoteTg}` objects (reflector bridges only) |
+| `remoteHost` | Remote reflector hostname (reflector bridges only) |
+
+The `links` and `remoteHost` fields are displayed on the dashboard node cards and map popups, showing which talkgroups the bridge connects.
 
 ## Talkgroup mappings (reflector bridges)
 
@@ -158,15 +118,15 @@ If the local reflector has a CA bundle (`ca-bundle.crt`), the bridge fetches it 
 ```
 bridge/
   <id>/
-    svxlink.conf            # Main SVXLink config (reflector/echolink bridges)
+    svxlink.conf            # Main SVXLink config (auto-generated)
     ModuleEchoLink.conf     # EchoLink module config (EchoLink bridges only)
-    node_info.json          # Node metadata (reflector/echolink bridges)
-    xlx_bridge.env          # Environment variable snapshot (XLX bridges only)
+    node_info.json          # Node metadata
     ca-bundle.crt           # Combined CA bundle (if applicable)
     backups/
       20260307_143022/      # Snapshot directories
         svxlink.conf
         node_info.json
+        ModuleEchoLink.conf
       20260307_150510/
         ...
   _archive/                 # Deleted bridge configs (30-day retention)
@@ -174,7 +134,3 @@ bridge/
       svxlink.conf
       ...
 ```
-
-## Scaling
-
-See [Scaling](Scaling) for resource usage and limits when running many bridges.

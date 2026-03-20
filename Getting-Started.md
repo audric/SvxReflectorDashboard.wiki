@@ -9,7 +9,7 @@
 
 ```bash
 git clone https://github.com/audric/SvxReflectorDashboard
-cd SvxReflectorDashboard
+cd rails
 ```
 
 ## 2. Configure environment variables
@@ -30,18 +30,31 @@ REFLECTOR_HOST=your-reflector-ip
 
 Set `DOMAIN` to your public hostname for automatic HTTPS, or leave as `localhost` for local development.
 
-## 3. Install
+## 3. Pull and start services
+
+Pre-built multi-arch images (amd64, arm64/Raspberry Pi) are available from GitHub Container Registry:
 
 ```bash
-./update.sh
+docker compose pull
+docker compose up -d
 ```
 
-The script handles everything automatically:
-- Pulls pre-built Docker images from GHCR (amd64 + arm64)
-- Starts all services (svxreflector, caddy, web, updater, audio_bridge, redis)
-- Initializes the database and creates a default admin account
+This starts six services: `svxreflector`, `caddy`, `web`, `updater`, `audio_bridge`, and `redis`.
 
-Default admin credentials:
+To build images locally instead (e.g. for development or custom changes):
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+## 4. Initialize the database
+
+```bash
+docker compose run --rm web ./bin/rails db:prepare
+```
+
+This creates the database, runs migrations, and seeds a default admin account:
 
 | Callsign | Password   |
 | -------- | ---------- |
@@ -87,12 +100,6 @@ Pre-built images for **amd64** and **arm64** (Raspberry Pi 3/4/5) are automatica
 |---|---|
 | Web + Updater | `ghcr.io/audric/svxreflectordashboard-web` |
 | Audio Bridge | `ghcr.io/audric/svxreflectordashboard-audio-bridge` |
-| XLX Bridge | `ghcr.io/audric/svxreflectordashboard-xlx-bridge` |
-| DMR Bridge | `ghcr.io/audric/svxreflectordashboard-dmr-bridge` |
-| YSF Bridge | `ghcr.io/audric/svxreflectordashboard-ysf-bridge` |
-| AllStar Bridge | `ghcr.io/audric/svxreflectordashboard-allstar-bridge` |
-
-Bridge images are only pulled when you start a bridge of that type. Set `BRIDGE_TYPES` in `.env` to limit which types are available (see [[Configuration]]).
 
 ### Production checklist
 
@@ -103,24 +110,3 @@ Bridge images are only pulled when you start a bridge of that type. Set `BRIDGE_
 - Set `DOMAIN` to your public hostname — Caddy handles TLS automatically via Let's Encrypt
 - Ensure DNS points to your VPS before starting (Caddy needs to reach Let's Encrypt)
 - **TLS is required** for browser PTT (microphone access needs a secure context)
-
-## Upgrading
-
-To upgrade a running production instance to the latest version:
-
-```bash
-cd /opt/SvxReflectorDashboard    # or wherever you cloned
-./update.sh
-```
-
-The same `update.sh` script handles both first install and updates. It automatically:
-- Pulls latest code and Docker images
-- Restarts services
-- Runs database migrations
-
-### Notes
-
-- **Bridge containers** (SVXLink, EchoLink, XLX, DMR, YSF, AllStar) are managed independently — restart them from `/admin/bridges` after an upgrade if bridge images were updated
-- **Bridge images** are auto-pulled when you start a bridge from the admin UI
-- **Config files** are automatically backed up before each save
-- Check `/admin/system_info` → Changelog to see if updates are available

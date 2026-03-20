@@ -3,7 +3,7 @@
 ## Services
 
 ```
-svxreflector  → SVXReflector instance, configurable via the web admin UI
+svxreflector  → GeuReflector instance (SVXReflector-compatible), configurable via the web admin UI
 caddy         → Reverse proxy with automatic HTTPS (Let's Encrypt)
 web           → Rails app (Puma), serves the dashboard on port 3000
 updater       → Background process running ReflectorListener
@@ -31,33 +31,43 @@ A standalone Go binary that speaks the SVXReflector protocol V2 (TCP + UDP). It 
 
 ### svxreflector
 
-The SVXReflector instance runs as a Docker container alongside the dashboard. Reflector admins can configure it entirely from the web UI at `/admin/reflector` — global settings, users, passwords, and talkgroup rules. On save, the dashboard writes the configuration file and automatically restarts the container via the Docker socket.
+The [GeuReflector](https://github.com/audric/geureflector) instance (100% SVXReflector-compatible) runs as a Docker container alongside the dashboard. It extends SVXReflector with server-to-server trunking, cluster TGs, and satellite support. Reflector admins can configure it entirely from the web UI at `/admin/reflector` — global settings, users, passwords, talkgroup rules, trunk peers, and satellite configuration. On save, the dashboard writes the configuration file and automatically restarts the container via the Docker socket.
+
+Exposed ports:
+- **5300** (TCP/UDP) — client connections
+- **5302** (TCP) — trunk peer-to-peer links
+- **5303** (TCP) — satellite connections
 
 ### redis
 
-Used for three purposes:
+Used for four purposes:
 1. **ActionCable adapter** — WebSocket pub/sub for live dashboard updates
 2. **Audio pub/sub** — carries audio commands and Opus frames between Rails and the Go bridge
 3. **Metadata cache** — stores web listener node info and the latest reflector snapshot
+4. **GeuReflector state** — caches trunk link status, satellite status, cluster TGs, and reflector config/mode
 
 ## Data flow
 
 ### Dashboard updates
 
 ```
-SVXReflector HTTP /status API
+GeuReflector HTTP /status API
         ↓ (poll every 4s)
 ReflectorListener (updater service)
-        ├─→ Diff against previous snapshot
+        ├─→ Parse nodes, trunks, satellites, cluster_tgs from response
+        ├─→ Diff nodes + trunk/satellite/cluster state against previous snapshot
         ├─→ Enrich web listener nodes with browser metadata from Redis
-        ├─→ Persist events to node_events table (SQLite)
-        ├─→ Cache snapshot in Redis (reflector:snapshot)
-        └─→ Broadcast changed nodes via ActionCable → Redis → browsers
+        ├─→ Enrich bridge nodes with D-STAR/DMR/YSF/M17 RX data from Redis
+        ├─→ Persist node events + trunk/satellite events to node_events table (SQLite)
+        ├─→ Sync cluster TGs to tgs table
+        ├─→ Cache all state in Redis (snapshot, trunks, satellites, cluster_tgs)
+        ├─→ Fetch /config endpoint periodically (mode detection, topology)
+        └─→ Broadcast changed data via ActionCable → Redis → browsers
 ```
 
 ### Event types
 
-The `node_events` table records 6 event types:
+The `node_events` table records 12 event types:
 
 | Event | Trigger |
 |---|---|
@@ -67,6 +77,14 @@ The `node_events` table records 6 event types:
 | `tg_leave` | Node leaves a talkgroup |
 | `connected` | Node appears in the snapshot |
 | `disconnected` | Node disappears from the snapshot |
+| `trunk_connected` | Trunk link connects to a peer |
+| `trunk_disconnected` | Trunk link disconnects from a peer |
+| `remote_talk_start` | Remote talker starts on a trunked TG |
+| `remote_talk_stop` | Remote talker stops on a trunked TG |
+| `satellite_connected` | Satellite connects to the reflector |
+| `satellite_disconnected` | Satellite disconnects from the reflector |
+
+Trunk and satellite events use the `source` column to identify the originating trunk peer.
 
 ### Audio path
 
@@ -98,8 +116,115 @@ Browser mic → MediaStreamTrackProcessor → Opus encoder
 
 | Key | Type | Purpose |
 |---|---|---|
-| `reflector:snapshot` | String (JSON) | Latest reflector status snapshot |
+| `reflector:snapshot` | String (JSON) | Latest reflector status snapshot (nodes only) |
+| `reflector:trunks` | String (JSON) | GeuReflector trunk link status (connected, active_talkers, prefixes) |
+| `reflector:satellites` | String (JSON) | GeuReflector satellite status (authenticated, active_tgs) |
+| `reflector:cluster_tgs` | String (JSON) | GeuReflector cluster TG list (network-wide channels) |
+| `reflector:config` | String (JSON) | GeuReflector `/config` endpoint cache (mode, topology) |
 | `web_node_info` | Hash | Per-callsign browser metadata for web listeners |
+| `dstar_rx:<callsign>` | String (JSON) | D-STAR RX metadata from XLX bridges (MYCALL, suffix, slow data text). Set with 30s TTL on voice start, updated with decoded text each superframe, deleted on stream end. |
+
+## GeuReflector extensions
+
+The dashboard is built on [GeuReflector](https://github.com/audric/geureflector), a drop-in replacement for SVXReflector that adds server-to-server networking. It is 100% backward-compatible — the dashboard works with vanilla SVXReflector too (trunk/satellite features simply remain empty).
+
+### Trunking
+
+Trunk links are persistent TCP connections between independent reflector instances that share talkgroups as parallel voice channels. SvxLink client nodes connect normally and are unaware of the trunk.
+
+```
+                     ┌────────────────┐
+                     │  TRUNK_2       │
+  Reflector A        │  Host: B       │        Reflector B
+  LOCAL_PREFIX=1     │  Port: 5302    │        LOCAL_PREFIX=2
+  ┌──────────┐       │  Secret: ***   │       ┌──────────┐
+  │ TG 1xx   │◄─────►│  REMOTE_PFX=2 │◄─────►│ TG 2xx   │
+  │ nodes    │       └────────────────┘       │ nodes    │
+  └──────────┘                                └──────────┘
+       │              CLUSTER_TGS=222               │
+       └──────────── TG 222 broadcasts ────────────►┘
+                     to ALL peers
+```
+
+TG ownership is prefix-based: `LOCAL_PREFIX=1` means this reflector owns TGs starting with `1` (1, 10, 100, 1234…). Each peer gets a `[TRUNK_x]` config section with `HOST`, `PORT`, `SECRET`, `REMOTE_PREFIX`.
+
+**Cluster TGs** (`CLUSTER_TGS=222,2221,91`) are broadcast to all trunk peers regardless of prefix ownership — network-wide channels like BrandMeister nationwide groups.
+
+### Satellites
+
+Satellites are lightweight relay instances that connect to a parent reflector instead of joining the full mesh. The parent always wins talker arbitration.
+
+```
+  Parent reflector                     Satellite
+  ┌──────────┐         TCP 5303        ┌──────────┐
+  │ [SATELLITE]│◄──────────────────────│ SATELLITE_OF=parent │
+  │ PORT=5303  │     authenticated      │ SATELLITE_ID=sat-1 │
+  │ SECRET=*** │                        │ SATELLITE_SECRET=** │
+  └──────────┘                         └──────────┘
+```
+
+Config: `SATELLITE_OF`, `SATELLITE_PORT`, `SATELLITE_SECRET`, `SATELLITE_ID` in `[GLOBAL]` on the satellite side. `[SATELLITE]` section with `LISTEN_PORT` and `SECRET` on the parent side.
+
+### Mode detection
+
+The poller fetches the `/config` endpoint every 60 seconds and caches the result in Redis at `reflector:config`. The `mode` field (`"reflector"` or `"satellite"`) drives the mode-aware UI — satellite mode hides trunk management and shows the parent connection status instead.
+
+### Status API extensions
+
+GeuReflector's `/status` response adds three top-level keys alongside `nodes`:
+
+```json
+{
+  "nodes": { ... },
+  "trunks": {
+    "TRUNK_2": {
+      "host": "reflector-b.example.com",
+      "port": 5302,
+      "connected": true,
+      "local_prefix": ["1"],
+      "remote_prefix": ["2"],
+      "active_talkers": { "222": "IW1GEU" }
+    }
+  },
+  "cluster_tgs": [222, 2221, 91],
+  "satellites": {
+    "my-sat": {
+      "id": "my-sat",
+      "authenticated": true,
+      "active_tgs": [1, 100]
+    }
+  }
+}
+```
+
+The `/config` endpoint returns static topology:
+
+```json
+{
+  "mode": "reflector",
+  "local_prefix": ["1"],
+  "cluster_tgs": [222, 2221, 91],
+  "listen_port": "5300",
+  "http_port": "8080",
+  "trunks": {
+    "TRUNK_2": { "host": "...", "port": 5302, "remote_prefix": ["2"] }
+  },
+  "satellite_server": { "listen_port": "5303", "connected_count": 2 }
+}
+```
+
+### Dashboard integration
+
+The poller caches all extended data in Redis and broadcasts changes via ActionCable. The dashboard renders:
+
+- **Trunk status panel** — connected/disconnected indicator per peer, active remote talkers with TG
+- **Satellite panel** — authenticated status, active TGs per satellite
+- **Cluster TG badges** — visual indicators distinguishing cluster-wide TGs from local/remote
+- **Map trunk info** — connection status overlay control
+- **Stats** — per-trunk traffic rankings, cluster TG usage analytics
+- **Navbar SAT badge** — visible when running in satellite mode
+
+All panels are conditionally rendered — they stay hidden when running vanilla SVXReflector or when no trunks/satellites are configured.
 
 ## Web listener node enrichment
 
