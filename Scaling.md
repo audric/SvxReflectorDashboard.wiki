@@ -72,6 +72,7 @@ Each bridge is a separate container. Docker itself handles hundreds of container
 | Server | Max bridges (mixed) | Max XLX with concurrent audio |
 |---|---|---|
 | Raspberry Pi 4 (4 cores, 4 GB) | ~10-15 | ~3-5 |
+| Raspberry Pi 5 (4 cores, 8 GB) | ~20-25 | ~8-12 |
 | Typical VPS (2 cores, 4 GB) | ~20-30 | ~5-10 |
 | Dedicated server (8 cores, 16 GB) | ~100+ | ~30-50 |
 
