@@ -44,4 +44,4 @@ Registered users can tune in to talkgroups and transmit audio directly from thei
 
 ### Stack
 
-Ruby 3.2 · Rails 8.0 · Go · SQLite · Redis · Hotwire (Turbo + Stimulus) · HAML · Tailwind CSS · Leaflet.js
+Ruby 3.2 · Rails 8.0 · ActionCable/WebSocket · Go · SQLite · Redis · Hotwire (Turbo + Stimulus) · HAML · Tailwind CSS · Leaflet.js
