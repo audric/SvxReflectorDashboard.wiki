@@ -4,7 +4,7 @@
 
 SVXLink bridges connect two audio endpoints — typically a local reflector and a remote reflector or EchoLink network. Each bridge runs as a separate Docker container (`svxlink-bridge-<id>`) with auto-generated configuration files.
 
-Available bridge types are controlled by the `BRIDGE_TYPES` environment variable (comma-separated). Default: `reflector` only. Example: `BRIDGE_TYPES=reflector,xlx,zello`.
+Available bridge types are controlled by the `BRIDGE_TYPES` environment variable (comma-separated). Valid values: `reflector`, `echolink`, `xlx`, `dmr`, `ysf`, `allstar`, `zello`, `iax`, `sip`. Default: `reflector` only. Example: `BRIDGE_TYPES=reflector,xlx,sip`.
 
 ## Bridge types
 
@@ -90,6 +90,81 @@ Connects a local SVXReflector to a YSF (Yaesu System Fusion) network. Runs as a 
 
 Connects a local SVXReflector to the AllStar network via IAX2. Runs as a standalone Go binary (`allstar-bridge-<id>`) that transcodes audio between OPUS (SVXReflector) and µLaw PCM (AllStar). Includes voice bandpass filter and AGC on both directions.
 
+### IAX bridge
+
+Connects a local SVXReflector to a generic Asterisk or HOIP PBX via IAX2. Runs as a standalone Go binary (`iax-bridge-<id>`) that implements the IAX2 protocol directly (registration, call setup, codec negotiation), with CGo bindings to libgsm for GSM audio.
+
+Distinct from the AllStar bridge: AllStar is IAX2 but targets the AllStar network specifically (µLaw only, hardcoded conventions); the IAX bridge targets generic PBX deployments with multi-codec support.
+
+Key features:
+- **Two call modes** — `persistent` (call kept alive, reconnected on drop) or `on_demand` (call placed when reflector activity is detected, torn down after `IAX_IDLE_TIMEOUT` seconds of silence)
+- **Multi-codec** — GSM, µLaw, A-law, G.726. Priority order configurable via `IAX_CODECS`.
+- **Voice filter + AGC + hard limiter** on both audio directions
+
+Environment variables passed to the container:
+
+| Variable | Purpose |
+|---|---|
+| `REFLECTOR_HOST` / `REFLECTOR_PORT` / `REFLECTOR_AUTH_KEY` / `REFLECTOR_TG` / `CALLSIGN` | Local reflector connection |
+| `IAX_USERNAME` | IAX2 account username |
+| `IAX_PASSWORD` | IAX2 account password |
+| `IAX_SERVER` | Asterisk/PBX hostname |
+| `IAX_PORT` | IAX2 port (default: 4569) |
+| `IAX_EXTENSION` | Extension to dial |
+| `IAX_CONTEXT` | Asterisk dialplan context (default: `friend`) |
+| `IAX_MODE` | `persistent` or `on_demand` |
+| `IAX_IDLE_TIMEOUT` | Seconds of silence before tearing down an on-demand call (default: 30) |
+| `IAX_CODECS` | Codec priority CSV (default: `gsm,ulaw,alaw,g726`) |
+
+Generated file: `iax_bridge.env`.
+
+### SIP bridge
+
+Connects a local SVXReflector to any SIP endpoint (SIP trunk, PBX extension, softphone) via PJSIP. Two-process design:
+
+- `sip_helper` — C binary wrapping PJSUA-LIB. Handles SIP registration, call setup/teardown, codec negotiation, and RTP media.
+- `main.go` — Go binary. Handles reflector protocol, OPUS transcoding, voice filter + AGC, and call-mode logic.
+
+The two processes communicate via stdin (commands from Go → helper), stdout (events from helper → Go), and file descriptors 3/4 for PCM audio. PJSIP is compiled from source in the Docker image (not available in Debian repos).
+
+Key features:
+- **Four call modes**:
+  - `persistent` — call is placed at startup and kept alive; reconnects on drop
+  - `on_demand` — call placed only when audio activity is detected on the reflector, torn down after an idle timeout
+  - `listen_only` — accepts incoming calls but never places outgoing calls
+  - `dial_in` — incoming-only, optionally PIN-gated
+- **Transport** — UDP, TCP, or TLS
+- **Multi-codec** — OPUS, G.722, GSM, µLaw, A-law. Priority order configurable via `SIP_CODECS`.
+- **Post-connect DTMF** — `SIP_DTMF` string sent after the call is established (e.g. to navigate an IVR or unlock a conference)
+- **PIN gate** — optional `SIP_PIN` required from incoming callers (DTMF-entered within `SIP_PIN_TIMEOUT` seconds) before audio is bridged
+- **Voice filter + AGC + hard limiter** on both audio directions
+
+Environment variables passed to the container:
+
+| Variable | Purpose |
+|---|---|
+| `REFLECTOR_HOST` / `REFLECTOR_PORT` / `REFLECTOR_AUTH_KEY` / `REFLECTOR_TG` / `CALLSIGN` | Local reflector connection |
+| `SIP_USERNAME` | SIP account username |
+| `SIP_PASSWORD` | SIP account password |
+| `SIP_SERVER` | SIP registrar/proxy hostname |
+| `SIP_PORT` | SIP port (default: 5060) |
+| `SIP_EXTENSION` | Extension/URI to dial (outgoing modes) |
+| `SIP_TRANSPORT` | `udp`, `tcp`, or `tls` (default: `udp`) |
+| `SIP_MODE` | `persistent`, `on_demand`, `listen_only`, or `dial_in` |
+| `SIP_IDLE_TIMEOUT` | Seconds of silence before tearing down an on-demand call (default: 30) |
+| `SIP_CODECS` | Codec priority CSV (default: `opus,g722,gsm,ulaw,alaw`) |
+| `SIP_DTMF` | Post-connect DTMF string |
+| `SIP_DTMF_DELAY` | Milliseconds to wait after connect before sending DTMF (default: 2000) |
+| `SIP_CALLER_ID` | Caller ID for outgoing calls |
+| `SIP_PIN` | PIN required from incoming callers (DTMF) |
+| `SIP_PIN_TIMEOUT` | Seconds to wait for PIN entry (default: 10) |
+| `SIP_VOX_TIMEOUT` | VOX silence threshold in seconds |
+| `SIP_PTT_KEY` | DTMF key used as a PTT signal |
+| `SIP_MAX_CALL_DURATION` | Maximum call duration in seconds (safety cutoff, default: 180) |
+| `SIP_LOG_LEVEL` | PJSIP log verbosity (default: 1) |
+
+Generated file: `sip_bridge.env`.
+
 ### Zello bridge
 
 Connects a local SVXReflector to a Zello consumer channel. Runs as a standalone Go binary (`zello-bridge-<id>`) that transcodes audio between OPUS 48kHz (SVXReflector) and OPUS 16kHz/60ms (Zello).
@@ -135,7 +210,7 @@ Zello → SVX: OPUS 16kHz/60ms → PCM 48kHz → HPF → LPF → AGC → split 3
 
 ## Audio processing
 
-All Go-based bridges (XLX, DMR, YSF, AllStar, Zello) apply a three-stage audio processing pipeline on both directions (reflector→remote and remote→reflector).
+All Go-based bridges (XLX, DMR, YSF, AllStar, Zello, IAX, SIP) apply a three-stage audio processing pipeline on both directions (reflector→remote and remote→reflector).
 
 > **Note:** This processing only applies inside the Go bridge binaries. The core analog path (radio → SVXLink repeater → reflector) has no filtering from the dashboard — audio processing on the repeater side is handled by SVXLink's own audio chain (PREAMP, PEAK_METER, LADSPA plugins), configured by the repeater operator.
 
@@ -262,6 +337,8 @@ bridge/
     xlx_bridge.env          # XLX bridge env config
     zello_bridge.env        # Zello bridge env config
     zello_private_key.pem   # Zello JWT private key
+    iax_bridge.env          # IAX bridge env config
+    sip_bridge.env          # SIP bridge env config
     backups/
       20260307_143022/      # Snapshot directories
         svxlink.conf
