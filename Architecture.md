@@ -13,9 +13,12 @@ dmr_bridge    → Go binary, DMR bridge (OPUS ↔ AMBE transcoding via MMDVM Hom
 ysf_bridge    → Go binary, YSF bridge (OPUS ↔ IMBE transcoding)
 allstar_bridge→ Go binary, AllStar bridge (OPUS ↔ µLaw via IAX2)
 zello_bridge  → Go binary, Zello channel bridge (OPUS 48kHz ↔ 16kHz via WebSocket)
+mqtt          → Eclipse Mosquitto 2 MQTT broker for GeuReflector event publishing
 redis         → ActionCable adapter + audio pub/sub + web node metadata cache
 db_data       → Named Docker volume persisting the SQLite database (storage/)
 caddy_data    → Named Docker volume persisting TLS certificates
+mqtt_data     → Named Docker volume persisting MQTT broker data
+mqtt_log      → Named Docker volume persisting MQTT broker logs
 ```
 
 ### caddy
@@ -51,13 +54,21 @@ Used for four purposes:
 3. **Metadata cache** — stores web listener node info and the latest reflector snapshot
 4. **GeuReflector state** — caches trunk link status, satellite status, cluster TGs, and reflector config/mode
 
+### mqtt
+
+An [Eclipse Mosquitto 2](https://mosquitto.org/) MQTT broker available to GeuReflector for publishing real-time events. The reflector connects to `mqtt:1883` inside the Docker network (configured via the `[MQTT]` section in `svxreflector.conf`). Published topics include talker start/stop, client connect/disconnect, trunk state changes, and a periodic retained `status` dump (same JSON as the HTTP `/status` endpoint).
+
+The broker is configured via `mosquitto.conf` in the project root (bind-mounted read-only). Persistence is stored in the `mqtt_data` volume.
+
+External MQTT consumers (home automation, logging pipelines, custom dashboards) can subscribe by exposing port 1883 in a `docker-compose.override.yml`.
+
 ## Data flow
 
 ### Dashboard updates
 
 ```
 GeuReflector HTTP /status API
-        ↓ (poll every 4s)
+        ↓ (poll every 1s)
 ReflectorListener (updater service)
         ├─→ Parse nodes, trunks, satellites, cluster_tgs from response
         ├─→ Diff nodes + trunk/satellite/cluster state against previous snapshot
@@ -90,6 +101,8 @@ The `node_events` table records 12 event types:
 | `satellite_disconnected` | Satellite disconnects from the reflector |
 
 Trunk and satellite events use the `source` column to identify the originating trunk peer.
+
+`talking_stop` and `remote_talk_stop` rows persist a `duration_ms` integer when the event arrived via MQTT (sourced directly from the reflector with sub-second precision). Rows produced by the HTTP polling source leave the column null, and the dashboard derives a coarser duration from the `created_at` delta against the matching `talking_start` as a fallback for legacy rows.
 
 ### Audio path — analog radio (core)
 
@@ -210,6 +223,8 @@ Satellites are lightweight relay instances that connect to a parent reflector in
 ```
 
 Config: `SATELLITE_OF`, `SATELLITE_PORT`, `SATELLITE_SECRET`, `SATELLITE_ID` in `[GLOBAL]` on the satellite side. `[SATELLITE]` section with `LISTEN_PORT` and `SECRET` on the parent side.
+
+Optional `SATELLITE_FILTER` in `[GLOBAL]` on the satellite side narrows the set of TGs carried in both directions. Same grammar as trunk filters (exact: `666`, prefix: `777*`, range: `100-199`, comma-separated). Outbound: the satellite suppresses non-matching local events before they leave. Inbound: the satellite advertises the filter to the parent via `MsgTrunkFilter` and the parent skips forwarding non-matching TGs back. Empty/absent ⇒ no filtering. Requires GeuReflector ≥ v1.3.4 on the parent for inbound suppression (older parents ignore the message and keep forwarding all TGs). The active filter surfaces as `satellites[<id>].filter` on the parent's `/status`.
 
 ### Mode detection
 
